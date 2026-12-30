@@ -1,17 +1,40 @@
 import { updateProfile } from "firebase/auth";
-import { doc, getDoc, setDoc, collection, getDocs, query, where, orderBy, limit as limitQuery } from "firebase/firestore";
+import {
+    collection,
+    doc,
+    getDoc,
+    getDocs,
+    limit as limitQuery,
+    orderBy,
+    query,
+    setDoc,
+    where,
+    writeBatch,
+} from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "../firebase/firebaseClient";
+import { buildFavoriteAnime, calculateStreaks, computeAverageScore, toDayKey } from "../lib/stats";
+import { isValidUsername, normalizeUsername, USERNAME_HINT } from "../lib/username";
+import type { RoundResult } from "../types/game";
 
-export type UserProfileGame = {
+export interface StoredRound {
+    id: string;
+    animeTitle: string;
+    characterName?: string;
+    score: number;
+    difficulty?: string;
+    timestamp: number;
+}
+
+export interface UserProfileGame {
     id: string;
     animeTitle: string;
     score: number;
     timestamp: number;
     totalRounds?: number;
-    rounds?: UserProfileGame[];
-};
+    rounds?: StoredRound[];
+}
 
-export type UserProfileDocument = {
+export interface UserProfileDocument {
     uid: string;
     username: string;
     usernameLower: string;
@@ -21,276 +44,180 @@ export type UserProfileDocument = {
     totalQuizzesPlayed: number;
     totalQuestionsAttempted: number;
     totalCorrectAnswers: number;
+    /** Denormalized accuracy % so the leaderboard can query/sort by it. */
+    averageScore: number;
     currentStreak: number;
     bestStreak: number;
     lastPlayedAt: number | null;
-    recentGames: UserProfileGame[];
     favoriteAnime: string[];
     activityDays: string[];
     dailyActivityCounts: Record<string, number>;
-};
+    bio: string;
+    avatarTheme: string;
+}
 
 export type UserProfileView = UserProfileDocument & {
-    averageScore: number;
+    recentGames: UserProfileGame[];
 };
 
-export type LeaderboardEntry = {
+export interface LeaderboardEntry {
     uid: string;
     username: string;
     averageScore: number;
     totalQuizzesPlayed: number;
     totalQuestionsAttempted: number;
     totalCorrectAnswers: number;
-};
+    avatarTheme?: string;
+}
 
-export type UpdateUserSettingsInput = {
-    uid: string;
-    username: string;
-};
+export type LeaderboardSort = "accuracy" | "quizzes" | "correct";
 
-export type UpdateUserSettingsResult = {
-    ok: boolean;
-    message: string;
-};
-
-type SeedProfileInput = {
+interface SeedProfileInput {
     uid: string;
     username: string;
     email: string;
     provider: "password" | "google";
-};
+}
 
-type RecordQuizRoundInput = {
+interface RecordGameSessionInput {
     uid: string;
     username: string;
     email: string;
     provider?: "password" | "google";
-    animeTitle: string;
     score: number;
+    totalRounds?: number;
+    rounds?: RoundResult[];
+    difficulty?: string;
     timestamp?: number;
-};
-
-function toDayKey(timestamp: number): string {
-    const date = new Date(timestamp);
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
 }
 
-function dayKeyToTimestamp(dayKey: string): number {
-    const [year, month, day] = dayKey.split("-").map((value) => Number(value));
-    return new Date(year, (month || 1) - 1, day || 1).getTime();
+function emptyProfile(input: SeedProfileInput, createdAt = Date.now()): UserProfileDocument {
+    return {
+        uid: input.uid,
+        username: input.username,
+        usernameLower: normalizeUsername(input.username),
+        email: input.email,
+        provider: input.provider,
+        createdAt,
+        totalQuizzesPlayed: 0,
+        totalQuestionsAttempted: 0,
+        totalCorrectAnswers: 0,
+        averageScore: 0,
+        currentStreak: 0,
+        bestStreak: 0,
+        lastPlayedAt: null,
+        favoriteAnime: [],
+        activityDays: [],
+        dailyActivityCounts: {},
+        bio: "",
+        avatarTheme: "violet",
+    };
 }
 
-function normalizeUsername(username: string): string {
-    return username.trim().toLowerCase();
+/** Merge a (possibly partial/legacy) stored doc over safe defaults. Read-only: never writes. */
+function normalizeProfile(raw: Partial<UserProfileDocument>, fallback: SeedProfileInput): UserProfileDocument {
+    const base = emptyProfile(fallback, typeof raw.createdAt === "number" ? raw.createdAt : Date.now());
+    const merged: UserProfileDocument = {
+        ...base,
+        ...raw,
+        uid: raw.uid ?? fallback.uid,
+        username: raw.username ?? fallback.username,
+        usernameLower: raw.usernameLower ?? normalizeUsername(raw.username ?? fallback.username),
+        email: raw.email ?? fallback.email,
+        provider: raw.provider ?? fallback.provider,
+        averageScore: 0, // recomputed below from totals
+        favoriteAnime: Array.isArray(raw.favoriteAnime) ? raw.favoriteAnime : [],
+        activityDays: Array.isArray(raw.activityDays) ? raw.activityDays : [],
+        dailyActivityCounts: raw.dailyActivityCounts ?? {},
+        bio: typeof raw.bio === "string" ? raw.bio : "",
+        avatarTheme: typeof raw.avatarTheme === "string" ? raw.avatarTheme : "violet",
+    };
+    merged.averageScore = computeAverageScore(merged.totalCorrectAnswers, merged.totalQuestionsAttempted);
+    return merged;
 }
 
-async function readProfileSnapshot(uid: string) {
+async function readRawProfile(uid: string): Promise<Partial<UserProfileDocument> | null> {
     if (!isFirebaseConfigured || !db) return null;
-
     try {
-        const ref = doc(db, "users", uid);
-        return await getDoc(ref);
+        const snapshot = await getDoc(doc(db, "users", uid));
+        return snapshot.exists() ? (snapshot.data() as Partial<UserProfileDocument>) : null;
     } catch {
         return null;
     }
 }
 
-function uniqueDays(activityDays: string[]): string[] {
-    return [...new Set(activityDays)].sort();
-}
-
-function calculateStreaks(activityDays: string[]): { currentStreak: number; bestStreak: number } {
-    const days = uniqueDays(activityDays);
-    if (days.length === 0) {
-        return { currentStreak: 0, bestStreak: 0 };
+async function fetchRecentGames(uid: string, cap = 50): Promise<UserProfileGame[]> {
+    if (!isFirebaseConfigured || !db) return [];
+    try {
+        const gamesQuery = query(
+            collection(db, "users", uid, "games"),
+            orderBy("timestamp", "desc"),
+            limitQuery(cap),
+        );
+        const snapshot = await getDocs(gamesQuery);
+        return snapshot.docs.map((d) => d.data() as UserProfileGame);
+    } catch {
+        return [];
     }
-
-    const dayNumbers = days.map((dayKey) => dayKeyToTimestamp(dayKey)).sort((a, b) => a - b);
-    const oneDay = 24 * 60 * 60 * 1000;
-
-    let bestStreak = 1;
-    let runLength = 1;
-
-    for (let index = 1; index < dayNumbers.length; index += 1) {
-        if (dayNumbers[index] - dayNumbers[index - 1] === oneDay) {
-            runLength += 1;
-        } else {
-            bestStreak = Math.max(bestStreak, runLength);
-            runLength = 1;
-        }
-    }
-
-    bestStreak = Math.max(bestStreak, runLength);
-
-    let currentStreak = 1;
-    for (let index = dayNumbers.length - 1; index > 0; index -= 1) {
-        if (dayNumbers[index] - dayNumbers[index - 1] === oneDay) {
-            currentStreak += 1;
-        } else {
-            break;
-        }
-    }
-
-    return { currentStreak, bestStreak };
 }
 
-function buildFavoriteAnime(recentGames: UserProfileGame[]): string[] {
-    const frequency = new Map<string, number>();
-    const firstSeenOrder = new Map<string, number>();
-
-    recentGames.forEach((game, index) => {
-        frequency.set(game.animeTitle, (frequency.get(game.animeTitle) ?? 0) + 1);
-        if (!firstSeenOrder.has(game.animeTitle)) {
-            firstSeenOrder.set(game.animeTitle, index);
-        }
-    });
-
-    return [...frequency.entries()]
-        .sort((first, second) => {
-            if (second[1] !== first[1]) return second[1] - first[1];
-            return (firstSeenOrder.get(first[0]) ?? 0) - (firstSeenOrder.get(second[0]) ?? 0);
-        })
-        .map(([animeTitle]) => animeTitle)
-        .slice(0, 10);
-}
-
-function toLeaderboardEntry(profile: UserProfileDocument): LeaderboardEntry {
-    return {
-        uid: profile.uid,
-        username: profile.username,
-        averageScore: (profile.totalCorrectAnswers / Math.max(profile.totalQuestionsAttempted, 1)) * 100,
-        totalQuizzesPlayed: profile.totalQuizzesPlayed,
-        totalQuestionsAttempted: profile.totalQuestionsAttempted,
-        totalCorrectAnswers: profile.totalCorrectAnswers,
-    };
-}
-
-function normalizeProfileDocument(data: Partial<UserProfileDocument>, fallback: SeedProfileInput): UserProfileDocument {
-    const recentGames = Array.isArray(data.recentGames) ? data.recentGames : [];
-    const activityDays = Array.isArray(data.activityDays) ? data.activityDays : [];
-    const inferredTotalGames = recentGames.length;
-    const inferredTotalQuestions = recentGames.reduce((sum, game) => {
-        if (typeof game.totalRounds === "number") return sum + game.totalRounds;
-        if (Array.isArray(game.rounds)) return sum + game.rounds.length;
-        return sum + 1;
-    }, 0);
-    const totalQuizzesPlayed = typeof data.totalQuizzesPlayed === "number" ? data.totalQuizzesPlayed : inferredTotalGames;
-    const totalQuestionsAttempted = typeof data.totalQuestionsAttempted === "number"
-        ? data.totalQuestionsAttempted
-        : (typeof data.totalQuizzesPlayed === "number" && data.totalQuizzesPlayed > 0 ? data.totalQuizzesPlayed : inferredTotalQuestions);
-    const inferredTotalCorrect = recentGames.reduce((sum, game) => {
-        if (typeof game.score === "number") return sum + game.score;
-        if (Array.isArray(game.rounds)) return sum + game.rounds.reduce((s, r) => s + (r.score > 0 ? 1 : 0), 0);
-        return sum + (game.score > 0 ? 1 : 0);
-    }, 0);
-    const totalCorrectAnswers = typeof data.totalCorrectAnswers === "number"
-        ? data.totalCorrectAnswers
-        : inferredTotalCorrect;
-    const createdAt = typeof data.createdAt === "number" ? data.createdAt : Date.now();
-    const streaks = calculateStreaks(activityDays);
-
-    return {
-        uid: data.uid ?? fallback.uid,
-        username: data.username ?? fallback.username,
-        usernameLower: data.usernameLower ?? normalizeUsername(data.username ?? fallback.username),
-        email: data.email ?? fallback.email,
-        provider: data.provider ?? fallback.provider,
-        createdAt,
-        totalQuizzesPlayed,
-        totalQuestionsAttempted,
-        totalCorrectAnswers,
-        currentStreak: typeof data.currentStreak === "number" ? data.currentStreak : streaks.currentStreak,
-        bestStreak: typeof data.bestStreak === "number" ? data.bestStreak : streaks.bestStreak,
-        lastPlayedAt: typeof data.lastPlayedAt === "number" ? data.lastPlayedAt : null,
-        recentGames,
-        favoriteAnime: Array.isArray(data.favoriteAnime) ? data.favoriteAnime : buildFavoriteAnime(recentGames),
-        activityDays,
-        dailyActivityCounts: data.dailyActivityCounts ?? {},
-    };
-}
-
+/** Create the profile doc on first sign-in; afterwards only refresh identity fields. */
 export async function seedUserProfileDocument(input: SeedProfileInput): Promise<void> {
     if (!isFirebaseConfigured || !db) return;
-
-    const ref = doc(db, "users", input.uid);
-    const snapshot = await readProfileSnapshot(input.uid);
-    const existing = snapshot?.exists() ? (snapshot.data() as Partial<UserProfileDocument>) : {};
-    const createdAt = typeof existing.createdAt === "number" ? existing.createdAt : Date.now();
-    const merged = normalizeProfileDocument({ ...existing, ...input, usernameLower: normalizeUsername(input.username), createdAt }, input);
-
     try {
-        await setDoc(ref, merged, { merge: true });
+        const existing = await readRawProfile(input.uid);
+        const createdAt = typeof existing?.createdAt === "number" ? existing.createdAt : Date.now();
+        // Note: email is deliberately NOT stored in Firestore — profile docs are
+        // publicly readable (leaderboard/other profiles), and the signed-in user's
+        // email is always available from Firebase Auth instead.
+        await setDoc(
+            doc(db, "users", input.uid),
+            {
+                uid: input.uid,
+                username: input.username,
+                usernameLower: normalizeUsername(input.username),
+                provider: input.provider,
+                createdAt,
+            },
+            { merge: true },
+        );
     } catch {
-        return;
+        // Profile seeding is best-effort; a later sign-in will retry.
     }
 }
 
-export async function getUserProfile(uid: string, fallback?: SeedProfileInput): Promise<UserProfileView | null> {
+export async function getUserProfile(
+    uid: string,
+    fallback?: SeedProfileInput,
+): Promise<UserProfileView | null> {
     if (!isFirebaseConfigured || !db) return null;
+    const raw = await readRawProfile(uid);
+    if (!raw) return null;
 
-    const snapshot = await readProfileSnapshot(uid);
-    if (!snapshot?.exists()) return null;
-
-    const raw = snapshot.data() as Partial<UserProfileDocument>;
-    // fetch recent games from subcollection
-    let fetchedRecent: UserProfileGame[] = [];
-    try {
-        const gamesColl = collection(db, "users", uid, "games");
-        const q = query(gamesColl, orderBy("timestamp", "desc"), limitQuery(50));
-        const docs = await getDocs(q);
-        fetchedRecent = docs.docs.map((d) => d.data() as UserProfileGame);
-    } catch {
-        fetchedRecent = Array.isArray(raw.recentGames) ? raw.recentGames as UserProfileGame[] : [];
-    }
-    const derivedFallback = fallback ?? {
+    const seed: SeedProfileInput = fallback ?? {
         uid,
         username: raw.username ?? "Player",
         email: raw.email ?? "",
         provider: raw.provider ?? "password",
     };
-    const profile = normalizeProfileDocument({ ...raw, uid, recentGames: fetchedRecent }, derivedFallback);
-
-    // Self-heal older documents that may be missing identity fields.
-    if (!raw.uid || !raw.username || !raw.email || !raw.provider) {
-        try {
-            await setDoc(doc(db, "users", uid), {
-                uid: profile.uid,
-                username: profile.username,
-                usernameLower: profile.usernameLower,
-                email: profile.email,
-                provider: profile.provider,
-                createdAt: profile.createdAt,
-            }, { merge: true });
-        } catch {
-            // ignore heal failures; profile can still render.
-        }
-    }
-
-    const averageScore = profile.totalQuizzesPlayed > 0
-        ? (profile.totalCorrectAnswers / Math.max(profile.totalQuestionsAttempted, 1)) * 100
-        : 0;
-
-    return { ...profile, averageScore };
+    const profile = normalizeProfile({ ...raw, uid }, seed);
+    const recentGames = await fetchRecentGames(uid);
+    return { ...profile, recentGames };
 }
 
 export async function findUserProfileByUsername(username: string): Promise<UserProfileView | null> {
     if (!isFirebaseConfigured || !db) return null;
-
     const usernameLower = normalizeUsername(username);
     if (!usernameLower) return null;
 
     try {
-        const usersCollection = collection(db, "users");
-        const playersQuery = query(usersCollection, where("usernameLower", "==", usernameLower), limitQuery(1));
-        const snapshot = await getDocs(playersQuery);
+        const snapshot = await getDocs(
+            query(collection(db, "users"), where("usernameLower", "==", usernameLower), limitQuery(1)),
+        );
         if (snapshot.empty) return null;
-
         const raw = snapshot.docs[0].data() as Partial<UserProfileDocument>;
         const uid = raw.uid ?? snapshot.docs[0].id;
-        return await getUserProfile(uid, {
+        return getUserProfile(uid, {
             uid,
             username: raw.username ?? username,
             email: raw.email ?? "",
@@ -301,314 +228,158 @@ export async function findUserProfileByUsername(username: string): Promise<UserP
     }
 }
 
-export async function getLeaderboard(limitCount = 20): Promise<LeaderboardEntry[]> {
-    if (!isFirebaseConfigured || !db) return [];
-
-    try {
-        const usersCollection = collection(db, "users");
-        const snapshot = await getDocs(usersCollection);
-
-        const entries = snapshot.docs
-            .map((docSnapshot) => ({
-                raw: docSnapshot.data() as Partial<UserProfileDocument>,
-                uid: docSnapshot.id,
-            }))
-            .map(({ raw, uid }) => normalizeProfileDocument({ ...raw, uid: raw.uid ?? uid }, {
-                uid: raw.uid ?? uid,
-                username: raw.username ?? "Player",
-                email: raw.email ?? "",
-                provider: raw.provider ?? "password",
-            }))
-            .filter((profile) => profile.uid.length > 0 && profile.totalQuestionsAttempted > 0)
-            .map(toLeaderboardEntry);
-        console.log(entries, snapshot.docs.map((d) => d.data()));
-        return entries
-            .sort((first, second) => {
-                if (second.averageScore !== first.averageScore) return second.averageScore - first.averageScore;
-                if (second.totalQuestionsAttempted !== first.totalQuestionsAttempted) {
-                    return second.totalQuestionsAttempted - first.totalQuestionsAttempted;
-                }
-                return second.totalQuizzesPlayed - first.totalQuizzesPlayed;
-            })
-            .slice(0, limitCount);
-    } catch (error) {
-        const uid = auth?.currentUser?.uid;
-        if (!uid) return [];
-
-        const ownSnapshot = await readProfileSnapshot(uid);
-        if (!ownSnapshot?.exists()) return [];
-
-        const raw = ownSnapshot.data() as Partial<UserProfileDocument>;
-        const profile = normalizeProfileDocument(raw, {
-            uid,
-            username: raw.username ?? "Player",
-            email: raw.email ?? "",
-            provider: raw.provider ?? "password",
-        });
-
-        if (profile.totalQuestionsAttempted <= 0) return [];
-
-        // eslint-disable-next-line no-console
-        console.warn("Falling back to single-user leaderboard due to Firestore query restrictions:", error);
-        return [toLeaderboardEntry(profile)];
-    }
-}
-
-export async function recordQuizRound(input: RecordQuizRoundInput): Promise<void> {
-    if (!isFirebaseConfigured || !db) return;
-
-    const ref = doc(db, "users", input.uid);
-    const snapshot = await readProfileSnapshot(input.uid);
-    const existing = snapshot?.exists() ? (snapshot.data() as Partial<UserProfileDocument>) : {};
-    const seed = normalizeProfileDocument(
-        {
-            ...existing,
-            uid: input.uid,
-            username: input.username,
-            usernameLower: normalizeUsername(input.username),
-            email: input.email,
-            provider: input.provider ?? existing.provider ?? "password",
-        },
-        {
-            uid: input.uid,
-            username: input.username,
-            email: input.email,
-            provider: input.provider ?? existing.provider ?? "password",
-        },
-    );
-
-    const timestamp = input.timestamp ?? Date.now();
-    const dayKey = toDayKey(timestamp);
-
-    // Update aggregates on the profile doc without storing full per-round history here.
-    const activityDays = [...seed.activityDays, dayKey];
-    const dailyActivityCounts = {
-        ...seed.dailyActivityCounts,
-        [dayKey]: (seed.dailyActivityCounts[dayKey] ?? 0) + 1,
-    };
-    const totalQuizzesPlayed = seed.totalQuizzesPlayed + 1;
-    const totalQuestionsAttempted = seed.totalQuestionsAttempted + 1;
-    const totalCorrectAnswers = seed.totalCorrectAnswers + input.score;
-    const streaks = calculateStreaks(activityDays);
-
-    // Optionally write single-round record into the games subcollection for more granular history
-    const roundEntry: UserProfileGame = {
-        id: `${timestamp}-${input.animeTitle}`,
-        animeTitle: input.animeTitle,
-        score: input.score,
-        timestamp,
-    };
-
-    try {
-        const roundRef = doc(db, "users", input.uid, "games", roundEntry.id);
-        await setDoc(roundRef, roundEntry);
-    } catch {
-        // ignore failure to write per-round doc; still update aggregates
-    }
-
-    // Refresh recent games to compute favoriteAnime
-    let recentGamesFromCollection: UserProfileGame[] = [];
-    try {
-        const gamesColl = collection(db, "users", input.uid, "games");
-        const q = query(gamesColl, orderBy("timestamp", "desc"), limitQuery(50));
-        const docs = await getDocs(q);
-        recentGamesFromCollection = docs.docs.map((d) => d.data() as UserProfileGame);
-    } catch {
-        recentGamesFromCollection = seed.recentGames;
-    }
-
-    const nextProfile: Partial<UserProfileDocument> = {
-        uid: seed.uid,
-        username: seed.username,
-        usernameLower: seed.usernameLower,
-        email: seed.email,
-        provider: seed.provider,
-        createdAt: seed.createdAt,
-        totalQuizzesPlayed,
-        totalQuestionsAttempted,
-        totalCorrectAnswers,
-        currentStreak: streaks.currentStreak,
-        bestStreak: Math.max(seed.bestStreak, streaks.bestStreak),
-        lastPlayedAt: timestamp,
-        favoriteAnime: buildFavoriteAnime(recentGamesFromCollection),
-        activityDays,
-        dailyActivityCounts,
-    };
-
-    try {
-        await setDoc(ref, nextProfile, { merge: true });
-    } catch {
-        return;
-    }
-}
-
-type RecordGameSessionInput = {
-    uid: string;
-    username: string;
-    email: string;
-    provider?: "password" | "google";
-    animeTitle?: string;
-    score: number;
-    totalRounds?: number;
-    rounds?: UserProfileGame[];
-    timestamp?: number;
+const LEADERBOARD_SORT_FIELDS: Record<LeaderboardSort, string> = {
+    accuracy: "averageScore",
+    quizzes: "totalQuizzesPlayed",
+    correct: "totalCorrectAnswers",
 };
 
+/** Top players by the chosen metric, via a single indexed query (no full-collection scan). */
+export async function getLeaderboard(limitCount = 25, sortBy: LeaderboardSort = "accuracy"): Promise<LeaderboardEntry[]> {
+    if (!isFirebaseConfigured || !db) return [];
+    try {
+        const snapshot = await getDocs(
+            query(
+                collection(db, "users"),
+                where(LEADERBOARD_SORT_FIELDS[sortBy], ">", 0),
+                orderBy(LEADERBOARD_SORT_FIELDS[sortBy], "desc"),
+                limitQuery(limitCount),
+            ),
+        );
+        return snapshot.docs.map((d) => {
+            const raw = d.data() as Partial<UserProfileDocument>;
+            const attempted = raw.totalQuestionsAttempted ?? 0;
+            return {
+                uid: raw.uid ?? d.id,
+                username: raw.username ?? "Player",
+                averageScore:
+                    typeof raw.averageScore === "number"
+                        ? raw.averageScore
+                        : computeAverageScore(raw.totalCorrectAnswers ?? 0, attempted),
+                totalQuizzesPlayed: raw.totalQuizzesPlayed ?? 0,
+                totalQuestionsAttempted: attempted,
+                totalCorrectAnswers: raw.totalCorrectAnswers ?? 0,
+                avatarTheme: raw.avatarTheme,
+            };
+        });
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * Persist one finished quiz: writes the session doc and updated aggregates
+ * atomically in a single batch.
+ */
 export async function recordGameSession(input: RecordGameSessionInput): Promise<void> {
     if (!isFirebaseConfigured || !db) return;
 
     const timestamp = input.timestamp ?? Date.now();
+    const rounds: StoredRound[] = (input.rounds ?? []).map((round, index) => ({
+        id: `${timestamp}-${index}`,
+        animeTitle: round.animeTitle,
+        characterName: round.characterName,
+        score: round.correct ? 1 : 0,
+        difficulty: round.difficulty ?? input.difficulty,
+        timestamp: round.timestamp,
+    }));
+    const totalRounds = input.totalRounds ?? (rounds.length > 0 ? rounds.length : 1);
+    const singleTitle = rounds.length > 0 && rounds.every((r) => r.animeTitle === rounds[0].animeTitle)
+        ? rounds[0].animeTitle
+        : undefined;
+
     const sessionEntry: UserProfileGame = {
         id: `${timestamp}-session`,
-        animeTitle: input.animeTitle ?? (input.rounds && input.rounds[0]?.animeTitle) ?? "Session",
+        animeTitle: singleTitle ?? (rounds.length > 1 ? "Mixed" : "Session"),
         score: input.score,
         timestamp,
-        totalRounds: input.totalRounds,
-        rounds: input.rounds,
+        totalRounds,
+        rounds,
     };
 
-    // Write session to the subcollection
-    try {
-        const gameRef = doc(db, "users", input.uid, "games", sessionEntry.id);
-        await setDoc(gameRef, sessionEntry);
-    } catch {
-        return; // abort if we cannot persist the session
-    }
-
-    // Update profile aggregates (do not store full recentGames in the profile doc)
-    const ref = doc(db, "users", input.uid);
-    const snapshot = await readProfileSnapshot(input.uid);
-    const existing = snapshot?.exists() ? (snapshot.data() as Partial<UserProfileDocument>) : {};
-    const seed = normalizeProfileDocument(
-        {
-            ...existing,
-            uid: input.uid,
-            username: input.username,
-            usernameLower: normalizeUsername(input.username),
-            email: input.email,
-            provider: input.provider ?? existing.provider ?? "password",
-        },
+    const raw = (await readRawProfile(input.uid)) ?? {};
+    const seed = normalizeProfile(
+        { ...raw, uid: input.uid, username: input.username, email: input.email },
         {
             uid: input.uid,
             username: input.username,
             email: input.email,
-            provider: input.provider ?? existing.provider ?? "password",
+            provider: input.provider ?? raw.provider ?? "password",
         },
     );
 
     const dayKey = toDayKey(timestamp);
-    const activityDays = [...seed.activityDays, dayKey];
+    const activityDays = [...new Set([...seed.activityDays, dayKey])];
     const dailyActivityCounts = {
         ...seed.dailyActivityCounts,
         [dayKey]: (seed.dailyActivityCounts[dayKey] ?? 0) + 1,
     };
-    const sessionRoundsCount = typeof input.totalRounds === "number" ? input.totalRounds : (Array.isArray(input.rounds) ? input.rounds.length : 1);
     const totalQuizzesPlayed = seed.totalQuizzesPlayed + 1;
-    const totalQuestionsAttempted = seed.totalQuestionsAttempted + sessionRoundsCount;
+    const totalQuestionsAttempted = seed.totalQuestionsAttempted + totalRounds;
     const totalCorrectAnswers = seed.totalCorrectAnswers + input.score;
-    const streaks = calculateStreaks(activityDays);
+    const streaks = calculateStreaks(activityDays, new Date(timestamp));
 
-    // derive favoriteAnime from the games subcollection
-    let recentGamesFromCollection: UserProfileGame[] = [];
-    try {
-        const gamesColl = collection(db, "users", input.uid, "games");
-        const q = query(gamesColl, orderBy("timestamp", "desc"), limitQuery(50));
-        const docs = await getDocs(q);
-        recentGamesFromCollection = docs.docs.map((d) => d.data() as UserProfileGame);
-    } catch {
-        recentGamesFromCollection = seed.recentGames;
-    }
+    const recentGames = await fetchRecentGames(input.uid);
+    const favoriteAnime = buildFavoriteAnime([sessionEntry, ...recentGames]);
 
-    const nextProfile: Partial<UserProfileDocument> = {
-        uid: seed.uid,
-        username: seed.username,
-        usernameLower: seed.usernameLower,
-        email: seed.email,
-        provider: seed.provider,
-        createdAt: seed.createdAt,
-        totalQuizzesPlayed,
-        totalQuestionsAttempted,
-        totalCorrectAnswers,
-        currentStreak: streaks.currentStreak,
-        bestStreak: Math.max(seed.bestStreak, streaks.bestStreak),
-        lastPlayedAt: timestamp,
-        favoriteAnime: buildFavoriteAnime(recentGamesFromCollection),
-        activityDays,
-        dailyActivityCounts,
-    };
-
-    try {
-        await setDoc(ref, nextProfile, { merge: true });
-    } catch {
-        return;
-    }
+    const batch = writeBatch(db);
+    batch.set(doc(db, "users", input.uid, "games", sessionEntry.id), sessionEntry);
+    batch.set(
+        doc(db, "users", input.uid),
+        {
+            uid: seed.uid,
+            username: seed.username,
+            usernameLower: seed.usernameLower,
+            provider: seed.provider,
+            createdAt: seed.createdAt,
+            totalQuizzesPlayed,
+            totalQuestionsAttempted,
+            totalCorrectAnswers,
+            averageScore: computeAverageScore(totalCorrectAnswers, totalQuestionsAttempted),
+            currentStreak: streaks.currentStreak,
+            bestStreak: Math.max(seed.bestStreak, streaks.bestStreak),
+            lastPlayedAt: timestamp,
+            favoriteAnime,
+            activityDays,
+            dailyActivityCounts,
+        },
+        { merge: true },
+    );
+    await batch.commit();
 }
 
-export async function updateUserSettings(input: UpdateUserSettingsInput): Promise<UpdateUserSettingsResult> {
-    if (!isFirebaseConfigured || !db) {
-        return {
-            ok: false,
-            message: "Firebase is not configured.",
-        };
-    }
+export async function updateUserSettings(input: {
+    uid: string;
+    username: string;
+    bio?: string;
+    avatarTheme?: string;
+}): Promise<{ ok: boolean; message: string }> {
+    if (!isFirebaseConfigured || !db) return { ok: false, message: "Firebase is not configured." };
 
     const username = input.username.trim();
-    if (!username) {
-        return {
-            ok: false,
-            message: "Username cannot be empty.",
-        };
+    if (!isValidUsername(username)) {
+        return { ok: false, message: `Invalid username. ${USERNAME_HINT}` };
     }
 
-    const usernameLower = normalizeUsername(username);
     try {
-        const usersRef = collection(db, "users");
-        const playersQuery = query(usersRef, where("usernameLower", "==", usernameLower), limitQuery(1));
-        const existing = await getDocs(playersQuery);
-
-        const takenByAnotherPlayer = existing.docs.some((snapshot) => snapshot.id !== input.uid);
-        if (takenByAnotherPlayer) {
-            return {
-                ok: false,
-                message: "Username is already taken.",
-            };
+        const usernameLower = normalizeUsername(username);
+        const existing = await getDocs(
+            query(collection(db, "users"), where("usernameLower", "==", usernameLower), limitQuery(1)),
+        );
+        if (existing.docs.some((d) => d.id !== input.uid)) {
+            return { ok: false, message: "Username is already taken." };
         }
 
-        const snapshot = await readProfileSnapshot(input.uid);
-        const raw = snapshot?.exists() ? (snapshot.data() as Partial<UserProfileDocument>) : {};
-        const profile = normalizeProfileDocument(
-            {
-                ...raw,
-                uid: input.uid,
-                username,
-                usernameLower,
-            },
-            {
-                uid: input.uid,
-                username,
-                email: raw.email ?? "",
-                provider: raw.provider ?? "password",
-            },
-        );
-
-        await setDoc(doc(db, "users", input.uid), {
-            ...profile,
-            username,
-            usernameLower,
-        }, { merge: true });
+        const patch: Record<string, string> = { username, usernameLower };
+        if (typeof input.bio === "string") patch.bio = input.bio.slice(0, 160);
+        if (typeof input.avatarTheme === "string") patch.avatarTheme = input.avatarTheme;
+        await setDoc(doc(db, "users", input.uid), patch, { merge: true });
 
         if (auth?.currentUser && auth.currentUser.uid === input.uid) {
             await updateProfile(auth.currentUser, { displayName: username });
         }
-
-        return {
-            ok: true,
-            message: "Settings saved successfully.",
-        };
+        return { ok: true, message: "Settings saved successfully." };
     } catch {
-        return {
-            ok: false,
-            message: "Failed to save settings. Please try again.",
-        };
+        return { ok: false, message: "Failed to save settings. Please try again." };
     }
 }

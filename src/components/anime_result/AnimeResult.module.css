@@ -1,51 +1,48 @@
-
-
 .searchResult {
   display: flex;
   align-items: center;
   cursor: pointer;
   width: 100%;
   user-select: none;
-  transition: background-color 0.2s ease;
-  gap: 1em;
-  padding: 0.5em;
+  transition: background-color 0.15s ease;
+  gap: 0.85em;
+  padding: 0.5em 0.6em;
+  border-radius: var(--radius-sm);
 }
 
 .searchResult:hover {
-  background-color: #e0e0e0;
+  background-color: var(--accent-soft);
 }
 
-
 .searchResult img {
-  max-width: 3em;
-  height: auto;
-  border-radius: 5px;
+  width: 2.6em;
+  height: 3.4em;
+  object-fit: cover;
+  border-radius: 6px;
+  flex-shrink: 0;
 }
 
 .searchResult p {
   margin: 0;
-  font-size: 0.85em;
-  color: black;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.animeCard {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  cursor: pointer;
-  user-select: none;
-  transition: background-color 0.2s ease;
+.title {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 0.92em;
 }
 
-.animeCard:hover {
-  background-color: #e0e0e0;
+.genre {
+  color: var(--text-secondary);
+  font-size: 0.82em;
 }
 
 .textDiv {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  gap: 0.1rem;
 }
-

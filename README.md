@@ -1,90 +1,112 @@
-# React + TypeScript + Vite
+# AniQuiz
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A fast-paced anime character guessing game. Pick your anime in the lobby, choose
+difficulty / time limit / question count, then name the character in the picture
+before the timer runs out. Signed-in players get persistent stats, streaks,
+favourites, friends, and a leaderboard. Guests can play instantly — scores just
+aren't saved.
 
-Currently, two official plugins are available:
+Built with React 19 + TypeScript + Vite, React Router, and Firebase
+(Auth + Firestore). Anime data comes from the [Jikan API](https://jikan.moe)
+(MyAnimeList) and character data/art from the [AniList API](https://anilist.co).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Getting started
 
-## React Compiler
-
-The React Compiler is enabled on this template. See [this documentation](https://react.dev/learn/react-compiler) for more information.
-
-Note: This will impact Vite dev & build performances.
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+cp .env.example .env   # then fill in your Firebase web app keys
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+### Firebase setup
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+1. Create a project at [console.firebase.google.com](https://console.firebase.google.com).
+2. Enable **Authentication** → Email/Password and Google providers.
+3. Create a **Cloud Firestore** database.
+4. Copy `.env.example` to `.env` and fill in the `VITE_FIREBASE_*` values from
+   your web app configuration.
+5. Deploy the bundled security rules and indexes:
+   ```bash
+   firebase deploy --only firestore
+   ```
+   (requires `npm i -g firebase-tools` and `firebase login`)
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+If no Firebase keys are configured, the app still runs: guests can play the
+quiz, but accounts, profiles, friends, and the leaderboard stay empty.
+
+## Scripts
+
+| Command           | Description                                  |
+| ----------------- | -------------------------------------------- |
+| `npm run dev`     | Start the Vite dev server                    |
+| `npm run build`   | Type-check and build for production (`dist/`)|
+| `npm run preview` | Preview the production build                 |
+| `npm run lint`    | Run ESLint                                   |
+| `npm test`        | Run unit tests (Vitest)                      |
+
+## How it works
+
+- **Lobby** (`src/pages/lobby`) — search anime via Jikan, build a selection,
+  pick difficulty/time/questions. Stored as a game session (persisted in
+  `sessionStorage`, so refreshing mid-quiz keeps your game).
+- **Play** (`src/pages/play`, logic in `src/features/quiz/useQuizGame.ts`) —
+  each round fetches characters for a random selected anime from AniList
+  (best title match, 1-hour in-memory cache). Difficulty controls the answer
+  pool: Easy = most popular characters, Normal = top 65%, Hard = anyone.
+  Three distractors come from the same anime.
+- **Results** — score + per-round breakdown. Logged-in players' sessions are
+  written to Firestore atomically (session doc + updated aggregates).
+- **Profile / Leaderboard / Friends** — stats (quizzes, accuracy, current &
+  best streaks, favourite anime), a GitHub-style streak calendar, username
+  search with friend requests, and a top-25 leaderboard by average score.
+
+## Data model (Firestore)
+
+```
+users/{uid}                    identity + denormalized aggregates
+  uid, username, usernameLower, provider, createdAt
+  totalQuizzesPlayed, totalQuestionsAttempted, totalCorrectAnswers
+  averageScore (%), currentStreak, bestStreak, lastPlayedAt
+  favoriteAnime[], activityDays[], dailyActivityCounts{YYYY-MM-DD: n}
+  (no email stored — it lives in Firebase Auth only)
+
+users/{uid}/games/{sessionId}  one doc per finished quiz
+  animeTitle, score, totalRounds, timestamp, rounds[{animeTitle, score, timestamp}]
+
+friendships/{uidA__uidB}       sorted-uid deterministic ID
+  members[2], requesterUid/Username, addresseeUid/Username
+  status: "pending" | "accepted", createdAt, updatedAt, acceptedAt
 ```
 
-## Firebase Auth + Firestore Setup
+## Project structure
 
-This project is prepared to use Firebase Authentication and Firestore for player accounts.
+```
+src/
+  providers/        AuthProvider, GameSessionProvider
+  contexts/         context definitions + hooks (useAuth, useGameSession)
+  features/quiz/    useQuizGame — the quiz state machine / timers
+  pages/            Home, Lobby, Play, Results, Profile, Users, Leaderboard,
+                    Settings, About, auth/Login, auth/Register, NotFound
+  components/       Navbar, ChoiceBox, SearchDropdown, profile widgets, guards
+  services/         auth-facing Firestore services (users, friends)
+  auth/             playerAuth (email/password + Google)
+  api/              Jikan + AniList clients, in-memory cache
+  lib/              pure stats helpers, username validation
+  constants/        paths, colours, limits, API URLs
+  types/            game domain types, AniList API types
+```
 
-1. Create a Firebase project.
-2. Enable `Authentication` with `Email/Password` provider.
-3. Create a `Cloud Firestore` database.
-4. Copy `.env.example` to `.env`.
-5. Fill all `VITE_FIREBASE_*` values from your Firebase web app settings.
-6. Run the app with `npm run dev`.
+## Deployment
 
-Firestore user documents are stored in `users/{uid}` and include `username`, `usernameLower`, `email`, and `createdAt`.
+`npm run build` produces `dist/`. Deploy to Firebase Hosting (config in
+`firebase.json`, SPA rewrite included):
 
-Friend connections are stored in a top-level `friendships` collection. Each document represents one relationship between two users and keeps the requester, addressee, and current status (`pending`, `accepted`, or `blocked`). Username search uses the `usernameLower` field on `users/{uid}` for prefix lookups.
+```bash
+firebase deploy --only hosting
+```
+
+## Notes
+
+- There is no custom backend — all persistence is Firebase Auth + Firestore,
+  governed by `firestore.rules` in this repo.
+- Jikan is rate-limited; failed searches degrade to an empty result list.

@@ -2,20 +2,13 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import styles from "./Home.module.css";
 import paths from "../constants/paths";
-import { subscribeToAuthState } from "../auth/playerAuth";
+import { useAuth } from "../contexts/auth-context";
 import { getLeaderboard, type LeaderboardEntry } from "../services/userProfile";
 
 function Home() {
-    const [isLoggedIn, setIsLoggedIn] = useState(false);
+    const { player } = useAuth();
+    const isLoggedIn = Boolean(player);
     const [topPlayers, setTopPlayers] = useState<LeaderboardEntry[]>([]);
-
-    useEffect(() => {
-        const unsubscribe = subscribeToAuthState((player) => {
-            setIsLoggedIn(Boolean(player));
-        });
-
-        return unsubscribe;
-    }, []);
 
     useEffect(() => {
         const loadLeaderboardPreview = async () => {

@@ -1,4 +1,5 @@
 import styles from "./StreakCalendar.module.css";
+import { toDayKey } from "../../lib/stats";
 
 type StreakCalendarProps = {
     currentStreak: number;
@@ -6,23 +7,22 @@ type StreakCalendarProps = {
     dailyActivityCounts: Record<string, number>;
 };
 
-export default function StreakCalendar({ currentStreak, bestStreak, dailyActivityCounts }: StreakCalendarProps) {
-    const toDayKey = (date: Date): string => {
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, "0");
-        const day = String(date.getDate()).padStart(2, "0");
-        return `${year}-${month}-${day}`;
-    };
+const DAY_MS = 86_400_000;
+const WEEKS = 52;
 
-    const weeks = Array.from({ length: 52 }, (_, weekIndex) => {
-        return Array.from({ length: 7 }, (_, dayIndex) => {
-            const date = new Date();
-            date.setHours(0, 0, 0, 0);
-            date.setDate(date.getDate() - ((51 - weekIndex) * 7 + (6 - dayIndex)));
-            const key = toDayKey(date);
-            return dailyActivityCounts[key] ?? null;
-        });
-    });
+export default function StreakCalendar({ currentStreak, bestStreak, dailyActivityCounts }: StreakCalendarProps) {
+    // Columns are weeks, rows are weekdays (Sun–Sat) ending with the current week.
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const currentSunday = today.getTime() - today.getDay() * DAY_MS;
+    const startSunday = currentSunday - (WEEKS - 1) * 7 * DAY_MS;
+
+    const weeks = Array.from({ length: WEEKS }, (_, weekIndex) =>
+        Array.from({ length: 7 }, (_, dayIndex) => {
+            const date = new Date(startSunday + (weekIndex * 7 + dayIndex) * DAY_MS);
+            return dailyActivityCounts[toDayKey(date.getTime())] ?? null;
+        }),
+    );
 
     const getActivityClass = (value: number | null): string => {
         if (value === null || value === undefined) return styles.empty;

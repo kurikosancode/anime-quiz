@@ -1,34 +1,34 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import styles from "./UserSearch.module.css";
 import paths from "../constants/paths";
 import { getFriendshipBetween, searchUsersByUsername, sendFriendRequest, acceptFriendRequest, declineFriendRequest, getPendingRequestsForUser, type FriendshipDocument, type PublicUserSearchResult } from "../services/friends";
 import { isFirebaseConfigured } from "../firebase/firebaseClient";
-import { subscribeToAuthState } from "../auth/playerAuth";
+import { useAuth } from "../contexts/auth-context";
+import { avatarThemeStyle } from "../lib/avatar";
+import { listChallengesForUser, joinVersusRoom, type VersusRoom } from "../services/versus";
+import { useGameSession } from "../contexts/game-session-context";
+import { useNavigate } from "react-router-dom";
 
 export default function UserSearch() {
+    const navigate = useNavigate();
+    const { setSession, setResult } = useGameSession();
     const [query, setQuery] = useState("");
     const [results, setResults] = useState<PublicUserSearchResult[]>([]);
     const [loading, setLoading] = useState(false);
     const [searching, setSearching] = useState(false);
-    const [currentUid, setCurrentUid] = useState<string | null>(null);
+    const { player } = useAuth();
+    const currentUid = player?.id ?? null;
     const [friendships, setFriendships] = useState<Record<string, FriendshipDocument | null>>({});
     const [actionLoadingUid, setActionLoadingUid] = useState<string | null>(null);
     const [actionMessage, setActionMessage] = useState("");
     const [pending, setPending] = useState<FriendshipDocument[]>([]);
     const [pendingLoading, setPendingLoading] = useState(false);
-
-    useEffect(() => {
-        const unsubscribe = subscribeToAuthState((player) => {
-            setCurrentUid(player?.id ?? null);
-        });
-
-        return unsubscribe;
-    }, []);
+    const [challenges, setChallenges] = useState<VersusRoom[]>([]);
 
     const normalizedQuery = useMemo(() => query.trim(), [query]);
 
-    const runSearch = async () => {
+    const runSearch = useCallback(async () => {
         if (!normalizedQuery) {
             setResults([]);
             return;
@@ -40,7 +40,7 @@ export default function UserSearch() {
         setResults(matches);
         setLoading(false);
         setSearching(false);
-    };
+    }, [normalizedQuery, currentUid]);
 
     useEffect(() => {
         const timeoutId = window.setTimeout(() => {
@@ -48,7 +48,7 @@ export default function UserSearch() {
         }, 300);
 
         return () => window.clearTimeout(timeoutId);
-    }, [normalizedQuery, currentUid]);
+    }, [runSearch]);
 
     useEffect(() => {
         const loadFriendships = async () => {
@@ -67,7 +67,7 @@ export default function UserSearch() {
         void loadFriendships();
     }, [currentUid, results]);
 
-    const fetchPending = async () => {
+    const fetchPending = useCallback(async () => {
         if (!currentUid) {
             setPending([]);
             return;
@@ -77,11 +77,44 @@ export default function UserSearch() {
         const incoming = await getPendingRequestsForUser(currentUid);
         setPending(incoming);
         setPendingLoading(false);
-    };
+    }, [currentUid]);
 
     useEffect(() => {
         void fetchPending();
+    }, [fetchPending]);
+
+    useEffect(() => {
+        if (!currentUid) {
+            setChallenges([]);
+            return;
+        }
+        let cancelled = false;
+        void listChallengesForUser(currentUid).then((rooms) => {
+            if (!cancelled) setChallenges(rooms);
+        });
+        return () => {
+            cancelled = true;
+        };
     }, [currentUid]);
+
+    const onAcceptChallenge = async (room: VersusRoom) => {
+        if (!currentUid || !player) return;
+        setActionLoadingUid(room.code);
+        const result = await joinVersusRoom(room.code, currentUid, player.username);
+        setActionLoadingUid(null);
+        if (!result.ok || !result.room) {
+            setActionMessage(result.message);
+            return;
+        }
+        setResult(null);
+        setSession({
+            animeNames: result.room.animeNames,
+            settings: result.room.settings,
+            startedAt: Date.now(),
+            versusCode: result.room.code,
+        });
+        navigate(paths.play);
+    };
 
     const refreshFriendship = async (targetUid: string) => {
         if (!currentUid) return;
@@ -156,6 +189,8 @@ export default function UserSearch() {
                     {loading ? "Looking up users..." : normalizedQuery ? `${results.length} result${results.length === 1 ? "" : "s"}` : ""}
                 </p>
 
+                {actionMessage && <p className={styles.status}>{actionMessage}</p>}
+
                 {normalizedQuery && results.length === 0 && !loading ? (
                     <div className={styles.empty}>No users matched that search.</div>
                 ) : (
@@ -181,10 +216,12 @@ export default function UserSearch() {
                                 <div key={user.uid} className={styles.resultCard}>
                                     <Link to={paths.profileUser(user.uid)} className={styles.profileLink}>
                                         <div className={styles.userInfo}>
-                                            <div className={styles.avatar}>{user.username.charAt(0).toUpperCase()}</div>
+                                            <div className={styles.avatar} style={avatarThemeStyle(user.avatarTheme)}>{user.username.charAt(0).toUpperCase()}</div>
                                             <div className={styles.nameBlock}>
                                                 <span className={styles.username}>{user.username}</span>
-                                                <span className={styles.meta}>{user.email || "No public email"}</span>
+                                                <span className={styles.meta}>
+                                                    {user.createdAt ? `Joined ${new Date(user.createdAt).toLocaleDateString()}` : "Player"}
+                                                </span>
                                             </div>
                                         </div>
                                     </Link>
@@ -235,6 +272,42 @@ export default function UserSearch() {
                                 ))}
                             </div>
                         )
+                    )}
+                </div>
+            </section>
+
+            <section className={styles.pendingSection}>
+                <div className={styles.card}>
+                    <p className={styles.cardLabel}>Versus challenges</p>
+                    {!isFirebaseConfigured ? (
+                        <p className={styles.status}>Firebase not configured — challenges unavailable.</p>
+                    ) : !currentUid ? (
+                        <div className={styles.empty}>Log in to receive versus challenges.</div>
+                    ) : challenges.length === 0 ? (
+                        <div className={styles.empty}>No challenges yet. Challenge a friend from their profile!</div>
+                    ) : (
+                        <div className={styles.pendingList}>
+                            {challenges.map((room) => (
+                                <div key={room.code} className={styles.pendingCard}>
+                                    <div className={styles.userInfo}>
+                                        <div className={styles.avatar} style={avatarThemeStyle(undefined)}>
+                                            {room.hostName.charAt(0).toUpperCase()}
+                                        </div>
+                                        <div className={styles.nameBlock}>
+                                            <span className={styles.username}>{room.hostName} challenged you</span>
+                                            <span className={styles.meta}>
+                                                {room.settings.questionCount} questions · {room.settings.timeLimit}s each · code {room.code}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div className={styles.pendingActions}>
+                                        <button className={styles.acceptButton} onClick={() => void onAcceptChallenge(room)} disabled={actionLoadingUid === room.code}>
+                                            {actionLoadingUid === room.code ? "Working..." : "Accept"}
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
                     )}
                 </div>
             </section>

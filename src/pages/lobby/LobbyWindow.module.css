@@ -20,15 +20,19 @@
 .header {
     margin: 0;
     text-align: center;
-    color: #f4f4f4;
+    background: linear-gradient(92deg, var(--text-primary) 20%, #c4b5fd 55%, #e7a2b8 90%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
     font-size: clamp(2rem, 4vw, 3rem);
+    font-weight: 800;
     line-height: 1.05;
 }
 
 .subHeader {
     margin: 0;
     text-align: center;
-    color: #c8c8c8;
+    color: var(--text-secondary);
     font-size: 0.95rem;
 }
 
@@ -51,10 +55,11 @@
     flex-direction: column;
     gap: 0.7rem;
     min-height: 0;
-    padding: 0.95rem;
-    border: 1px solid #333;
-    border-radius: 10px;
-    background-color: #262626;
+    padding: 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background-color: var(--bg-surface);
+    box-shadow: var(--shadow);
 }
 
 .settingsPanel {
@@ -74,17 +79,17 @@
     margin: 0;
     font-size: 1rem;
     font-weight: 600;
-    color: #f0f0f0;
+    color: var(--text-primary);
 }
 
 .metaText {
-    color: #bdbdbd;
+    color: var(--text-secondary);
     font-size: 0.82rem;
 }
 
 .helperText {
     margin: 0;
-    color: #bfbfbf;
+    color: var(--text-secondary);
     font-size: 0.9rem;
 }
 
@@ -104,34 +109,29 @@
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
-    color: #ededed;
+    color: var(--text-primary);
     font-size: 0.9rem;
 }
 
 .settingField span {
-    color: #cfcfcf;
+    color: var(--text-secondary);
     font-size: 0.85rem;
 }
 
 .settingField select {
     width: 100%;
     border-radius: 8px;
-    border: 1px solid #595959;
-    background-color: #1f1f1f;
-    color: #f4f4f4;
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
     padding: 0.55rem 0.7rem;
     font: inherit;
 }
 
 .settingField select:focus {
     outline: none;
-    border-color: #595959;
-    box-shadow: none;
-}
-
-.settingField select option:hover {
-    background-color: #63d986;
-    color: #102015;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .settingSummary {
@@ -144,9 +144,9 @@
     margin: 0;
     padding: 0.35rem 0.55rem;
     border-radius: 999px;
-    border: 1px solid #4e4e4e;
-    background-color: #202020;
-    color: #dcdcdc;
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
     font-size: 0.82rem;
 }
 
@@ -161,45 +161,50 @@
     margin-top: 0.1rem;
     padding: 0.75rem;
     border-radius: 8px;
-    border: 1px dashed #4f4f4f;
-    background-color: #1f1f1f;
+    border: 1px dashed var(--border-strong);
+    background-color: var(--bg-surface);
 }
 
 .emptyState p {
     margin: 0;
-    color: #dddddd;
+    color: var(--text-primary);
     font-size: 0.9rem;
 }
 
 .emptyState span {
-    color: #ababab;
+    color: var(--text-secondary);
     font-size: 0.85rem;
 }
 
 .playButton {
-    min-width: 9rem;
-    border: 1px solid #d9d9d9;
-    background-color: #f3f3f3;
-    color: #1d1d1d;
-    font-weight: 600;
-    border-radius: 8px;
+    min-width: 12rem;
+    padding: 0.85rem 1.6rem;
+    border: 1px solid transparent;
+    background: linear-gradient(92deg, var(--accent), #9333a6);
+    color: #fff;
+    font-size: 1.05rem;
+    font-weight: 700;
+    border-radius: var(--radius-md);
+    box-shadow: 0 8px 24px rgba(124, 58, 237, 0.35);
+    cursor: pointer;
+    transition: filter 0.15s ease, opacity 0.15s ease;
 }
 
 .secondaryButton {
     min-width: 5.75rem;
     padding: 0.4rem 0.8rem;
-    background-color: #313131;
+    background-color: var(--bg-elevated);
     color: #ececec;
-    border: 1px solid #5c5c5c;
+    border: 1px solid var(--border-strong);
     border-radius: 8px;
 }
 
 .secondaryButton:hover:enabled {
-    background-color: #3a3a3a;
+    background-color: var(--bg-elevated);
 }
 
 .playButton:hover:enabled {
-    background-color: #ffffff;
+    filter: brightness(1.12);
 }
 
 .secondaryButton:disabled,
@@ -250,3 +255,84 @@
     }
 }
 
+
+.modeGrid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.modeButton {
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    font-weight: 700;
+    font-size: 0.95rem;
+    padding: 0.6rem 1.1rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.modeButton:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.modeButtonActive {
+    background: linear-gradient(92deg, var(--accent), #9333a6);
+    border-color: transparent;
+    color: #fff;
+}
+
+.modeDescription {
+    margin: 0.2rem 0 0;
+    color: var(--text-secondary);
+    font-size: 0.92rem;
+}
+
+.quickActions {
+    display: flex;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    margin-top: 0.4rem;
+}
+
+.checkboxField {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+.checkboxField input {
+    width: 1.1rem;
+    height: 1.1rem;
+    accent-color: var(--accent);
+    padding: 0;
+}
+
+.versusJoinRow {
+    display: flex;
+    gap: 0.6rem;
+}
+
+.versusJoinRow input {
+    flex: 1;
+    min-width: 0;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-weight: 700;
+}
+
+.lobbyMessage {
+    margin: 0;
+    text-align: center;
+    color: #ff9d9d;
+    background: rgba(229, 72, 77, 0.12);
+    border: 1px solid rgba(229, 72, 77, 0.35);
+    border-radius: var(--radius-md);
+    padding: 0.7rem 1rem;
+}

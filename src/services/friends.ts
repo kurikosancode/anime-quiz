@@ -18,7 +18,7 @@ import type { UserProfileDocument } from "./userProfile";
 
 const FRIENDSHIPS_COLLECTION = "friendships";
 
-export type FriendshipStatus = "pending" | "accepted" | "blocked";
+export type FriendshipStatus = "pending" | "accepted";
 
 export type FriendshipDocument = {
     id: string;
@@ -33,15 +33,14 @@ export type FriendshipDocument = {
     createdAt: number;
     updatedAt: number;
     acceptedAt: number | null;
-    blockedByUid: string | null;
 };
 
 export type PublicUserSearchResult = {
     uid: string;
     username: string;
     usernameLower: string;
-    email: string;
     createdAt: number | null;
+    avatarTheme?: string;
 };
 
 export type FriendMutationResult = {
@@ -71,8 +70,8 @@ async function readPublicProfile(uid: string): Promise<PublicUserSearchResult | 
             uid: data.uid ?? uid,
             username: data.username ?? "Player",
             usernameLower: data.usernameLower ?? normalizeUsername(data.username ?? "Player"),
-            email: data.email ?? "",
             createdAt: typeof data.createdAt === "number" ? data.createdAt : null,
+            avatarTheme: data.avatarTheme,
         };
     } catch {
         return null;
@@ -95,7 +94,6 @@ function toFriendshipDocument(id: string, requester: PublicUserSearchResult, add
         createdAt: now,
         updatedAt: now,
         acceptedAt: status === "accepted" ? now : null,
-        blockedByUid: null,
     };
 }
 
@@ -122,8 +120,8 @@ export async function searchUsersByUsername(queryText: string, limitCount = 10, 
                 uid: data.uid ?? "",
                 username: data.username ?? "Player",
                 usernameLower: data.usernameLower ?? normalizeUsername(data.username ?? "Player"),
-                email: data.email ?? "",
                 createdAt: typeof data.createdAt === "number" ? data.createdAt : null,
+                avatarTheme: data.avatarTheme,
             }))
             .filter((profile) => profile.uid.length > 0)
             .filter((profile) => profile.uid !== excludeUid);
@@ -192,10 +190,6 @@ export async function sendFriendRequest(requesterUid: string, addresseeUid: stri
 
                 return { ok: true, message: "Friend request accepted.", friendship: accepted };
             }
-        }
-
-        if (existing.status === "blocked") {
-            return { ok: false, message: "This friendship is blocked.", friendship: existing };
         }
     }
 
@@ -309,14 +303,6 @@ export async function getAcceptedFriends(uid: string): Promise<FriendshipDocumen
 export async function getPendingRequestsForUser(uid: string): Promise<FriendshipDocument[]> {
     if (!isFirebaseConfigured || !db) return [];
 
-    if (!isFirebaseConfigured) {
-        // Helpful during dev: warn when environment is missing
-        // callers should handle empty results but logging helps debugging.
-        // eslint-disable-next-line no-console
-        console.warn("getPendingRequestsForUser: Firebase not configured");
-        return [];
-    }
-
     try {
         const friendshipsRef = collection(db, FRIENDSHIPS_COLLECTION);
         const pendingQuery = query(
@@ -328,8 +314,6 @@ export async function getPendingRequestsForUser(uid: string): Promise<Friendship
         const snapshot = await getDocs(pendingQuery);
         return snapshot.docs.map((d) => d.data() as FriendshipDocument);
     } catch {
-        // eslint-disable-next-line no-console
-        console.error("getPendingRequestsForUser: error fetching pending requests");
         return [];
     }
 }

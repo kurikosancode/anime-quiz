@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import paths from "../../constants/paths";
 import styles from "./Auth.module.css";
-import { registerPlayer, signInWithGoogleProvider, subscribeToAuthState } from "../../auth/playerAuth";
+import { registerPlayer, signInWithGoogleProvider } from "../../auth/playerAuth";
+import { useAuth } from "../../contexts/auth-context";
+import { USERNAME_HINT } from "../../lib/username";
 
 export default function Register() {
     const navigate = useNavigate();
@@ -14,13 +16,11 @@ export default function Register() {
     const [submitting, setSubmitting] = useState(false);
     const [googleSubmitting, setGoogleSubmitting] = useState(false);
 
+    const { player: authPlayer } = useAuth();
+
     useEffect(() => {
-        return subscribeToAuthState((player) => {
-            if (player) {
-                navigate(paths.lobby, { replace: true });
-            }
-        });
-    }, [navigate]);
+        if (authPlayer) navigate(paths.lobby, { replace: true });
+    }, [authPlayer, navigate]);
 
     const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -77,6 +77,7 @@ export default function Register() {
                         placeholder="choose a username"
                         autoComplete="username"
                     />
+                    <small>{USERNAME_HINT}</small>
                 </label>
 
                 <label className={styles.field}>

@@ -2,27 +2,20 @@ import type AnimeResultProps from "../../props/AnimeResultProps";
 import style from "./AnimeResult.module.css";
 
 function AnimeResult({
-    animeId,
     animeName,
-    animeUrl,
     imagePath,
     genres,
-    onSelect
-}: AnimeResultProps & { onSelect: () => void }) {
-
+    onSelect,
+}: Pick<AnimeResultProps, "animeName" | "imagePath" | "genres"> & { onSelect: () => void }) {
     return (
-        <div
-            className={style.searchResult}
-            onMouseDown={onSelect}
-        >
+        <div className={style.searchResult} onMouseDown={onSelect}>
             <img src={imagePath} alt={animeName} />
             <div className={style.textDiv}>
-                <p>{animeName}</p>
-                <p style={{ color: 'gray' }}>{genres}</p>
+                <p className={style.title}>{animeName}</p>
+                <p className={style.genre}>{genres}</p>
             </div>
         </div>
     );
 }
 
 export default AnimeResult;
-

@@ -1,5 +1,6 @@
-import React, { CSSProperties } from "react";
+import type { CSSProperties, KeyboardEvent } from "react";
 import styles from "./ChoiceBox.module.css";
+import COLORS from "../../constants/colors";
 
 export interface ChoiceBoxProps {
     text: string;
@@ -9,32 +10,31 @@ export interface ChoiceBoxProps {
     pressed: boolean;
 }
 
-function ChoiceBox({
-    text,
-    isCorrect,
-    initialColor,
-    onPress,
-    pressed,
-}: ChoiceBoxProps) {
-    const classNames = [styles.choiceBox];
-
+function ChoiceBox({ text, isCorrect, initialColor, onPress, pressed }: ChoiceBoxProps) {
     const additionalStyle: CSSProperties = {
-        backgroundColor: pressed ? (isCorrect ? "#6BAE44" : "#F22F3A") : initialColor,
+        backgroundColor: pressed ? (isCorrect ? COLORS.QUIZ_CORRECT_GREEN : COLORS.QUIZ_WRONG_RED) : initialColor,
         pointerEvents: pressed ? "none" : "auto",
-        transform: pressed && !isCorrect
-            ? "scaleY(0.9)" // shrink height if pressed and incorrect
-            : "scaleY(1)",  // normal size otherwise
-        transition: "transform 0.15s ease, background-color 0.3s ease", // keep smooth animation
+        transform: pressed && !isCorrect ? "scaleY(0.9)" : "scaleY(1)",
+        transition: "transform 0.15s ease, background-color 0.3s ease",
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+        if (pressed) return;
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onPress();
+        }
     };
 
     return (
         <div
             role="button"
-            tabIndex={0}
+            tabIndex={pressed ? -1 : 0}
             aria-pressed={pressed}
             onClick={onPress}
+            onKeyDown={handleKeyDown}
             style={additionalStyle}
-            className={classNames.join(" ")}
+            className={styles.choiceBox}
         >
             {text}
         </div>

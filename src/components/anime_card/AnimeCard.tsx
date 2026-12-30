@@ -4,33 +4,25 @@ interface AnimeCardProps {
     animeImage: string;
     animeName: string;
     animeUrl: string;
+    onDelete: () => void;
 }
 
-function AnimeCard({
-    animeImage, animeName, animeUrl, onDelete }: AnimeCardProps & { onDelete: () => void }) {
-
+function AnimeCard({ animeImage, animeName, animeUrl, onDelete }: AnimeCardProps) {
     return (
-        <div
-            className={style.animeCard}
-        >
-            <a
-                href={animeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-            >
-                <img
-                    src={animeImage}
-                    alt={animeName}
-                />
-                <span>{animeName}</span>
+        <div className={style.animeCard}>
+            <a href={animeUrl} target="_blank" rel="noopener noreferrer">
+                <img src={animeImage} alt={animeName} />
+                <span className={style.name}>{animeName}</span>
             </a>
-            <span
+            <button
+                type="button"
+                className={style.deleteButton}
                 onClick={onDelete}
-                style={{ fontWeight: 'bold' }}
+                aria-label={`Remove ${animeName}`}
                 title="Remove"
             >
                 ×
-            </span>
+            </button>
         </div>
     );
 }

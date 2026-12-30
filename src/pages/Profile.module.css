@@ -2,8 +2,8 @@
   padding: 2rem 1rem;
   max-width: 1200px;
   margin: 0 auto;
-  background-color: #1a1a1a;
-  color: #f3f3f3;
+  background-color: transparent;
+  color: var(--text-primary);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -17,16 +17,20 @@
 }
 
 .streakSection {
-  background-color: #242424;
+  background-color: var(--bg-surface);
   border-radius: 12px;
-  border: 1px solid #3c3c3c;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
   padding: 1.5rem;
 }
 
 .statsSection {
-  background-color: #242424;
+  background-color: var(--bg-surface);
   border-radius: 12px;
-  border: 1px solid #3c3c3c;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
   padding: 1.5rem;
 }
 
@@ -40,39 +44,48 @@
 
 .friendButton {
   border-radius: 999px;
-  border: 1px solid rgba(99, 217, 134, 0.35);
-  background: #63d986;
-  color: #102015;
-  font-weight: 400;
-  padding: 0.7rem 1rem;
+  border: 1px solid transparent;
+  background: linear-gradient(92deg, var(--accent), #9333a6);
+  color: #fff;
+  font-weight: 700;
+  padding: 0.65rem 1.15rem;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.friendButton:hover:not(:disabled) {
+  filter: brightness(1.12);
 }
 
 .friendButtonPending {
   border-radius: 999px;
-  border: 1px solid #6f6f6f;
-  background: #5a5a5a;
-  color: #f1f1f1;
-  font-weight: 400;
-  padding: 0.7rem 1rem;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-weight: 600;
+  padding: 0.65rem 1.15rem;
 }
 
 .friendButtonFriends {
   border-radius: 999px;
-  border: 1px solid rgba(99, 217, 134, 0.35);
-  background: #63d986;
-  color: #102015;
-  font-weight: 400;
-  padding: 0.7rem 1rem;
+  border: 1px solid rgba(107, 174, 68, 0.5);
+  background: rgba(107, 174, 68, 0.18);
+  color: #a5d68a;
+  font-weight: 700;
+  padding: 0.65rem 1.15rem;
+  cursor: pointer;
 }
 
-.friendButton:disabled {
+.friendButton:disabled,
+.friendButtonFriends:disabled,
+.friendButtonPending:disabled {
   opacity: 0.7;
   cursor: not-allowed;
 }
 
 .friendMessage {
   margin: 0;
-  color: #b8b8b8;
+  color: var(--text-secondary);
   font-size: 0.92rem;
 }
 
@@ -85,9 +98,9 @@
   position: absolute;
   top: calc(100% + 0.5rem);
   right: 0;
-  background: #242424;
-  border: 1px solid #3c3c3c;
-  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
   min-width: 120px;
   z-index: 10;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
@@ -117,9 +130,11 @@
 }
 
 .detailedStatsSection {
-  background-color: #242424;
+  background-color: var(--bg-surface);
   border-radius: 12px;
-  border: 1px solid #3c3c3c;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
   padding: 1.5rem;
 }
 
@@ -127,7 +142,7 @@
   margin: 0 0 1.5rem 0;
   font-size: 1.4rem;
   font-weight: 600;
-  color: #f3f3f3;
+  color: var(--text-primary);
 }
 
 .statGrid {
@@ -143,9 +158,11 @@
 }
 
 .friendsSection {
-  background-color: #242424;
+  background-color: var(--bg-surface);
   border-radius: 12px;
-  border: 1px solid #3c3c3c;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
   padding: 1.5rem;
 }
 
@@ -162,8 +179,8 @@
   gap: 0.5rem;
   padding: 0.75rem;
   border-radius: 12px;
-  background: #1f1f1f;
-  border: 1px solid #333;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   text-decoration: none;
   color: inherit;
   transition: transform 0.2s ease, border-color 0.2s ease;
@@ -171,7 +188,7 @@
 
 .friendCard:hover {
   transform: translateY(-2px);
-  border-color: rgba(99, 217, 134, 0.35);
+  border-color: var(--accent);
 }
 
 .friendAvatar {
@@ -180,7 +197,7 @@
   border-radius: 999px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #667eea 0%, #680994 100%);
+  background: linear-gradient(135deg, var(--accent) 0%, #9333a6 100%);
   font-weight: 800;
   color: #ffffff;
 }
@@ -190,11 +207,11 @@
   font-weight: 500;
   text-align: center;
   word-break: break-word;
-  color: #f3f3f3;
+  color: var(--text-primary);
 }
 
 .friendsStatus {
-  color: #b8b8b8;
+  color: var(--text-secondary);
   margin: 0;
   font-size: 0.95rem;
 }
@@ -215,4 +232,25 @@
   .friendsList {
     grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
   }
+}
+
+.challengeButton {
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-weight: 700;
+  padding: 0.65rem 1.15rem;
+  margin-left: 0.5rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.challengeButton:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.challengeButton:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
 }

@@ -4,54 +4,65 @@
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  background-color: #212121;
 }
 
 .authCard {
   width: min(28rem, 100%);
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  padding: 1.15rem;
-  border-radius: 12px;
-  border: 1px solid #3c3c3c;
-  background-color: #272727;
-  color: #f3f3f3;
+  gap: 0.9rem;
+  padding: 1.75rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow);
+  color: var(--text-primary);
 }
 
 .authTitle {
   margin: 0;
-  font-size: 1.6rem;
+  font-size: 1.7rem;
+  font-weight: 800;
 }
 
 .authSubtitle {
   margin: 0;
-  color: #c8c8c8;
+  color: var(--text-secondary);
 }
 
 .field {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.field small {
+  color: var(--text-muted);
+  font-weight: 400;
 }
 
 .field input {
-  border-radius: 8px;
-  border: 1px solid #545454;
-  background: #1d1d1d;
-  color: #f3f3f3;
-  padding: 0.55rem 0.7rem;
-  font: inherit;
+  width: 100%;
+  padding: 0.65rem 0.8rem;
 }
 
 .primaryButton {
-  border-radius: 8px;
-  border: 1px solid #d6d6d6;
-  background: #f3f3f3;
-  color: #1f1f1f;
-  font-weight: 600;
-  padding: 0.55rem 0.9rem;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: linear-gradient(92deg, var(--accent), #9333a6);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1rem;
+  padding: 0.7rem 0.9rem;
   cursor: pointer;
+  transition: filter 0.15s ease, opacity 0.15s ease;
+}
+
+.primaryButton:hover:not(:disabled) {
+  filter: brightness(1.12);
 }
 
 .primaryButton:disabled {
@@ -60,13 +71,19 @@
 }
 
 .secondaryButton {
-  border-radius: 8px;
-  border: 1px solid #4f4f4f;
-  background: #1f1f1f;
-  color: #f3f3f3;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
   font-weight: 600;
-  padding: 0.55rem 0.9rem;
+  font-size: 1rem;
+  padding: 0.7rem 0.9rem;
   cursor: pointer;
+  transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.secondaryButton:hover:not(:disabled) {
+  border-color: var(--border-strong);
 }
 
 .secondaryButton:disabled {
@@ -76,27 +93,40 @@
 
 .messageError {
   margin: 0;
-  color: #ff8f8f;
+  color: #ff9d9d;
+  background: rgba(229, 72, 77, 0.12);
+  border: 1px solid rgba(229, 72, 77, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem;
+  font-size: 0.92rem;
 }
 
 .messageSuccess {
   margin: 0;
-  color: #95ec95;
+  color: #a5d68a;
+  background: rgba(107, 174, 68, 0.12);
+  border: 1px solid rgba(107, 174, 68, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem;
+  font-size: 0.92rem;
 }
 
 .authSwitch {
-  margin: 0;
-  color: #cfcfcf;
+  margin: 0.2rem 0 0;
+  color: var(--text-secondary);
+  text-align: center;
+  font-size: 0.92rem;
 }
 
 .authSwitch a {
-  color: #f6f6f6;
+  color: #a78bfa;
+  font-weight: 700;
 }
 
 .buttonRow {
   display: flex;
   gap: 0.55rem;
-  align-items: center;
+  align-items: stretch;
 }
 
 .buttonRow .secondaryButton {
@@ -104,23 +134,21 @@
 }
 
 .googleIconButton {
-  width: 2.4rem;
-  height: 2.4rem;
+  width: 2.9rem;
   flex-shrink: 0;
-  border-radius: 8px;
-  border: 1px solid #4f4f4f;
-  background: #1f1f1f;
-  padding: 0.2rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  padding: 0.35rem;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: border-color 0.15s ease, opacity 0.15s ease;
 }
 
 .googleIconButton:hover:not(:disabled) {
-  border-color: #6f6f6f;
-  background: #2a2a2a;
+  border-color: var(--border-strong);
 }
 
 .googleIconButton:disabled {

@@ -1,25 +1,24 @@
-type CacheEntry = {
-    data: any;
+interface CacheEntry<T> {
+    data: T;
     timestamp: number;
-};
+}
 
+/** Tiny in-memory TTL cache (1 hour). Not persisted across reloads. */
 class AnimeCache {
-    private static cache: Map<string, CacheEntry> = new Map();
-    private static readonly TTL = 1000 * 60 * 60;
+    private static cache = new Map<string, CacheEntry<unknown>>();
+    private static readonly TTL_MS = 1000 * 60 * 60;
 
-    static get(key: string): any | null {
+    static get<T>(key: string): T | null {
         const entry = this.cache.get(key);
         if (!entry) return null;
-
-        if (Date.now() - entry.timestamp > this.TTL) {
+        if (Date.now() - entry.timestamp > this.TTL_MS) {
             this.cache.delete(key);
             return null;
         }
-
-        return entry.data;
+        return entry.data as T;
     }
 
-    static set(key: string, data: any): void {
+    static set<T>(key: string, data: T): void {
         this.cache.set(key, { data, timestamp: Date.now() });
     }
 }

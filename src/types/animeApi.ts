@@ -8,7 +8,16 @@ export interface AnimeCharacterNode {
     favourites?: number | null;
 }
 
-interface AniListMedia {
+export interface AniListMediaTitle {
+    english?: string | null;
+    romaji?: string | null;
+    native?: string | null;
+}
+
+export interface AniListMedia {
+    id?: number;
+    title?: AniListMediaTitle;
+    synonyms?: string[] | null;
     characters?: {
         nodes?: AnimeCharacterNode[];
     };

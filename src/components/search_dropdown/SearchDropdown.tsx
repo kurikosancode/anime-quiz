@@ -43,7 +43,7 @@ function SearchDropdown({ value, loading, setValue, items, placeholder, emptyTex
                 />
             </div>
             <div className={resultClassNames.join(" ")}>
-                {loading && <h3 style={{ color: 'gray' }}>{loadingText}</h3>}
+                {loading && <h3 style={{ color: "var(--text-secondary)", margin: 0 }}>{loadingText}</h3>}
                 {!loading && focused && (
                     <ul className={style.itemList}>
                         {items.map((item, index) => (

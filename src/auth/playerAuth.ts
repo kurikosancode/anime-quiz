@@ -17,6 +17,7 @@ import {
 } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "../firebase/firebaseClient";
 import { seedUserProfileDocument } from "../services/userProfile";
+import { isValidUsername, USERNAME_HINT } from "../lib/username";
 
 export type PublicPlayer = {
     id: string;
@@ -123,6 +124,10 @@ export async function registerPlayer(input: RegisterInput): Promise<AuthResult> 
         return { ok: false, message: "Please fill out all fields." };
     }
 
+    if (!isValidUsername(username)) {
+        return { ok: false, message: `Invalid username. ${USERNAME_HINT}` };
+    }
+
     const usersRef = collection(db, "users");
     const playersQuery = query(usersRef, where("usernameLower", "==", normalize(username)), limit(1));
     const existingUsername = await getDocs(playersQuery);
@@ -222,14 +227,7 @@ export async function signInWithGoogleProvider(): Promise<AuthResult> {
     }
 }
 
-export function getCurrentPlayer(): PublicPlayer | null {
-    if (!isFirebaseConfigured || !auth || !auth.currentUser) {
-        return null;
-    }
-
-    return fromFirebaseUser(auth.currentUser);
-}
-
+/** Used internally by AuthProvider — prefer the useAuth() hook in components. */
 export function subscribeToAuthState(onChange: (player: PublicPlayer | null) => void): () => void {
     if (!isFirebaseConfigured || !auth) {
         onChange(null);

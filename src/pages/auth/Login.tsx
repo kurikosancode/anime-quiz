@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import paths from "../../constants/paths";
 import styles from "./Auth.module.css";
-import { loginPlayer, signInWithGoogleProvider, subscribeToAuthState } from "../../auth/playerAuth";
+import { loginPlayer, signInWithGoogleProvider } from "../../auth/playerAuth";
+import { useAuth } from "../../contexts/auth-context";
 
 export default function Login() {
     const navigate = useNavigate();
@@ -12,13 +13,11 @@ export default function Login() {
     const [submitting, setSubmitting] = useState(false);
     const [googleSubmitting, setGoogleSubmitting] = useState(false);
 
+    const { player: authPlayer } = useAuth();
+
     useEffect(() => {
-        return subscribeToAuthState((player) => {
-            if (player) {
-                navigate(paths.lobby, { replace: true });
-            }
-        });
-    }, [navigate]);
+        if (authPlayer) navigate(paths.lobby, { replace: true });
+    }, [authPlayer, navigate]);
 
     const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();

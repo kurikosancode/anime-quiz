@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import styles from "./Profile.module.css";
-import { subscribeToAuthState } from "../auth/playerAuth";
+import { useAuth } from "../contexts/auth-context";
 import StreakCalendar from "../components/profile/StreakCalendar.tsx";
 import StatCard from "../components/profile/StatCard.tsx";
 import ProfileHeader from "../components/profile/ProfileHeader.tsx";
@@ -9,6 +9,12 @@ import HistorySection from "../components/profile/HistorySection.tsx";
 import FavoritesSection from "../components/profile/FavoritesSection.tsx";
 import { findUserProfileByUsername, getUserProfile, type UserProfileView } from "../services/userProfile";
 import { getFriendshipBetween, sendFriendRequest, getAcceptedFriends, removeFriend, type FriendshipDocument } from "../services/friends";
+import AchievementsSection from "../components/profile/AchievementsSection";
+import StatsBreakdown from "../components/profile/StatsBreakdown";
+import { createVersusRoom } from "../services/versus";
+import { generateQuestions } from "../features/quiz/questions";
+import fetchAnime from "../api/AnimeFetcher";
+import { useGameSession } from "../contexts/game-session-context";
 import { Link } from "react-router-dom";
 import paths from "../constants/paths";
 
@@ -32,12 +38,16 @@ const defaultProfileData: ProfileData = {
     activityDays: [],
     dailyActivityCounts: {},
     averageScore: 0,
+    bio: "",
+    avatarTheme: "violet",
 };
 
 export default function Profile() {
     const navigate = useNavigate();
+    const { setSession, setResult } = useGameSession();
     const { uid } = useParams();
-    const [viewerId, setViewerId] = useState<string | null>(null);
+    const { player, loading: authLoading } = useAuth();
+    const viewerId = player?.id ?? null;
     const [profileData, setProfileData] = useState<ProfileData>(defaultProfileData);
     const [loading, setLoading] = useState(true);
     const [friendship, setFriendship] = useState<FriendshipDocument | null>(null);
@@ -46,50 +56,50 @@ export default function Profile() {
     const [friends, setFriends] = useState<FriendshipDocument[]>([]);
     const [friendsLoading, setFriendsLoading] = useState(false);
     const [friendDropdownOpen, setFriendDropdownOpen] = useState(false);
+    const [challengeLoading, setChallengeLoading] = useState(false);
 
     useEffect(() => {
-        const unsubscribe = subscribeToAuthState((player) => {
-            setViewerId(player?.id ?? null);
+        if (authLoading) return;
 
-            if (!uid && !player) {
-                navigate("/login", { replace: true });
-                return;
+        if (!uid && !player) {
+            navigate("/login", { replace: true });
+            return;
+        }
+
+        const loadProfile = async () => {
+            setLoading(true);
+            const profile = uid && player?.id !== uid
+                ? await getUserProfile(uid)
+                : player
+                    ? await getUserProfile(player.id, {
+                        uid: player.id,
+                        username: player.username,
+                        email: player.email,
+                        provider: "password",
+                    })
+                    : null;
+
+            if (uid && !profile) {
+                const fallbackByUsername = await findUserProfileByUsername(uid);
+                if (fallbackByUsername) {
+                    setProfileData(fallbackByUsername);
+                    setLoading(false);
+                    return;
+                }
             }
 
-            const loadProfile = async () => {
-                const profile = uid
-                    ? await getUserProfile(uid)
-                    : await getUserProfile(player!.id, {
-                        uid: player!.id,
-                        username: player!.username,
-                        email: player!.email,
-                        provider: "password",
-                    });
+            setProfileData(profile ?? {
+                ...defaultProfileData,
+                uid: uid ?? player!.id,
+                username: uid ? "Unknown User" : player!.username,
+                email: uid ? "" : player!.email,
+                createdAt: player?.createdAt ?? Date.now(),
+            });
+            setLoading(false);
+        };
 
-                if (uid && !profile) {
-                    const fallbackByUsername = await findUserProfileByUsername(uid);
-                    if (fallbackByUsername) {
-                        setProfileData(fallbackByUsername);
-                        setLoading(false);
-                        return;
-                    }
-                }
-
-                setProfileData(profile ?? {
-                    ...defaultProfileData,
-                    uid: uid ?? player!.id,
-                    username: uid ? "Unknown User" : player!.username,
-                    email: uid ? "" : player!.email,
-                    createdAt: player?.createdAt ?? Date.now(),
-                });
-                setLoading(false);
-            };
-
-            void loadProfile();
-        });
-
-        return unsubscribe;
-    }, [navigate, uid]);
+        void loadProfile();
+    }, [authLoading, navigate, player, uid]);
 
     useEffect(() => {
         const loadFriendship = async () => {
@@ -149,6 +159,43 @@ export default function Profile() {
 
     const friendButtonDisabled = friendActionLoading || isOwnProfile || (friendship?.status === "pending" && friendship.requesterUid === viewerId);
 
+    /** Create a versus room challenged to this profile's owner and jump into it. */
+    const handleChallenge = async () => {
+        if (!viewerId || !player || challengeLoading || isOwnProfile) return;
+        setChallengeLoading(true);
+        setFriendActionMessage("");
+
+        try {
+            let pool = profileData.favoriteAnime;
+            if (pool.length === 0) {
+                const popular = await fetchAnime("", 10);
+                pool = popular.slice(0, 3).map((anime) => anime.animeName);
+            }
+            const settings = { difficulty: "medium" as const, timeLimit: 10, questionCount: 10, mode: "versus" as const, sound: true };
+            const questions = await generateQuestions({ mode: "classic", animeNames: pool, difficulty: "medium", count: 10 });
+            const code = await createVersusRoom({
+                hostUid: viewerId,
+                hostName: player.username,
+                animeNames: pool,
+                settings,
+                questions,
+                inviteeUid: profileData.uid,
+                inviteeName: profileData.username,
+            });
+            if (!code) {
+                setFriendActionMessage("Couldn't create a challenge — Firebase may not be configured.");
+                return;
+            }
+            setResult(null);
+            setSession({ animeNames: pool, settings, startedAt: Date.now(), versusCode: code });
+            navigate(paths.play);
+        } catch {
+            setFriendActionMessage("Couldn't create a challenge. Please try again.");
+        } finally {
+            setChallengeLoading(false);
+        }
+    };
+
     const handleUnfriend = async () => {
         if (!viewerId || !profileData.uid || friendActionLoading) return;
 
@@ -176,6 +223,8 @@ export default function Profile() {
                 <ProfileHeader
                     username={profileData.username}
                     joinedDate={profileData.createdAt}
+                    bio={profileData.bio}
+                    avatarTheme={profileData.avatarTheme}
                     action={!isOwnProfile ? (
                         <div className={styles.friendActionContainer}>
                             <button
@@ -192,6 +241,16 @@ export default function Profile() {
                             >
                                 {friendActionLoading ? "Working..." : friendshipLabel}
                             </button>
+                            {viewerId && (
+                                <button
+                                    className={styles.challengeButton}
+                                    onClick={() => void handleChallenge()}
+                                    disabled={challengeLoading}
+                                    type="button"
+                                >
+                                    {challengeLoading ? "Challenging…" : "Challenge"}
+                                </button>
+                            )}
                             {friendship?.status === "accepted" && friendDropdownOpen && (
                                 <div className={styles.friendDropdown}>
                                     <button
@@ -226,6 +285,8 @@ export default function Profile() {
                 />
             </section>
 
+            <StatsBreakdown profile={profileData} />
+            <AchievementsSection profile={profileData} />
             <HistorySection recentGames={profileData.recentGames} />
             <FavoritesSection favoriteAnime={profileData.favoriteAnime} />
 

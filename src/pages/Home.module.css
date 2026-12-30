@@ -2,10 +2,10 @@
   min-height: 100vh;
   padding: 2rem 1rem 3rem;
   background:
-    radial-gradient(circle at top left, rgba(99, 217, 134, 0.16), transparent 28%),
-    radial-gradient(circle at top right, rgba(90, 147, 255, 0.14), transparent 24%),
-    linear-gradient(180deg, #171717 0%, #111111 100%);
-  color: #f3f3f3;
+    radial-gradient(circle at top left, rgba(124, 58, 237, 0.18), transparent 30%),
+    radial-gradient(circle at top right, rgba(212, 84, 109, 0.12), transparent 26%),
+    linear-gradient(180deg, var(--bg-surface) 0%, var(--bg-default) 100%);
+  color: var(--text-primary);
 }
 
 .hero {
@@ -19,9 +19,9 @@
 .quickLinksPanel,
 .card,
 .previewSection {
-  background: rgba(36, 36, 36, 0.92);
-  border: 1px solid #3c3c3c;
-  border-radius: 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.24);
 }
 
@@ -33,7 +33,7 @@
 
 .kicker {
   margin: 0 0 0.85rem;
-  color: #63d986;
+  color: #a78bfa;
   text-transform: uppercase;
   letter-spacing: 0.14em;
   font-size: 0.8rem;
@@ -43,14 +43,18 @@
 .title {
   margin: 0;
   font-size: clamp(1.8rem, 4.4vw, 3.6rem);
-  line-height: 1.02;
+  line-height: 1.05;
   max-width: none;
+  background: linear-gradient(92deg, var(--text-primary) 25%, #c4b5fd 60%, #e7a2b8 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .subtitle {
   margin: 1rem 0 0;
   max-width: 60ch;
-  color: #c9c9c9;
+  color: var(--text-secondary);
   font-size: 0.98rem;
 }
 
@@ -71,29 +75,31 @@
 }
 
 .primaryButton {
-  background: #63d986;
-  color: #102015;
+  background: linear-gradient(92deg, var(--accent), #9333a6);
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(124, 58, 237, 0.35);
 }
 
 .primaryButton:hover {
   transform: translateY(-1px);
-  color: #102015;
+  color: #fff;
+  filter: brightness(1.1);
 }
 
 .secondaryButton {
   background: transparent;
-  color: #f3f3f3;
-  border: 1px solid #555;
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
 }
 
 .secondaryButton:hover {
   transform: translateY(-1px);
-  color: #f3f3f3;
+  color: var(--text-primary);
 }
 
 .inlineLink:hover {
   transform: translateY(-1px);
-  color: #63d986;
+  color: #a78bfa;
 }
 
 .heroPanel {
@@ -115,8 +121,8 @@
 .heroStat {
   padding: 1rem 1.1rem;
   border-radius: 14px;
-  background: #1f1f1f;
-  border: 1px solid #333;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
   align-items: center;
   display: flex;
   flex-direction: column;
@@ -127,7 +133,7 @@
 
 .heroStatLabel,
 .cardLabel {
-  color: #a7a7a7;
+  color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-size: 0.76rem;
@@ -207,7 +213,7 @@
 .steps {
   margin: 1rem 0 0;
   padding-left: 1.2rem;
-  color: #d8d8d8;
+  color: var(--text-secondary);
   display: grid;
   gap: 0.7rem;
 }
@@ -223,9 +229,9 @@
 .inlineLink {
   display: inline-flex;
   width: fit-content;
-  color: #63d986;
-  background: rgba(99, 217, 134, 0.08);
-  border: 1px solid rgba(99, 217, 134, 0.24);
+  color: var(--success);
+  background: var(--accent-soft);
+  border: 1px solid rgba(124, 58, 237, 0.35);
 }
 
 .previewSection {
@@ -259,8 +265,8 @@
   align-items: center;
   padding: 0.9rem 1rem;
   border-radius: 12px;
-  background: #1f1f1f;
-  border: 1px solid #333;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
 }
 
 .previewRank {
@@ -275,13 +281,13 @@
 }
 
 .previewScore {
-  color: var(--ds-accent);
+  color: var(--accent);
   font-weight: 800;
 }
 
 .empty {
   margin: 0;
-  color: #b8b8b8;
+  color: var(--text-secondary);
 }
 
 @media (max-width: 900px) {

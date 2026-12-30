@@ -1,42 +1,68 @@
-import type AnimeResultProps from '../props/AnimeResultProps';
+import axios from "axios";
+import api from "../constants/api";
+import type AnimeResultProps from "../props/AnimeResultProps";
 
-interface JikanAnime {
-    mal_id: number;
-    title: string;
-    images: {
-        jpg: {
-            image_url: string;
+interface AniListSearchMedia {
+    id: number;
+    title?: {
+        english?: string | null;
+        romaji?: string | null;
+    };
+    coverImage?: {
+        large?: string | null;
+    };
+    genres?: string[] | null;
+}
+
+interface AniListSearchResponse {
+    data?: {
+        Page?: {
+            media?: AniListSearchMedia[];
         };
     };
-    genres?: Array<{ name: string }>;
 }
 
-interface JikanResponse {
-    data: JikanAnime[];
-}
+const SEARCH_QUERY = `
+  query ($search: String, $perPage: Int) {
+    Page(perPage: $perPage) {
+      media(search: $search, type: ANIME, sort: POPULARITY_DESC) {
+        id
+        title { english romaji }
+        coverImage { large }
+        genres
+      }
+    }
+  }
+`;
 
-const getAnime = (data: JikanResponse): AnimeResultProps[] => {
-    return data.data.map((anime) => ({
-        animeId: anime.mal_id,
-        animeName: anime.title,
-        imagePath: anime.images.jpg.image_url,
-        genres: anime.genres?.map((g) => g.name).join(', ') || '',
-        animeUrl: `https://myanimelist.net/anime/${anime.mal_id}`,
-    }));
-};
-
-const fetchAnime = async (_query: string, apiUrl: string): Promise<AnimeResultProps[]> => {
+/**
+ * Search anime via AniList (also used for the default "popular" list when the
+ * query is empty). Returns [] on any failure so the lobby degrades gracefully.
+ */
+export async function fetchAnime(query: string, limit: number): Promise<AnimeResultProps[]> {
     try {
-        const response = await fetch(apiUrl);
-        if (!response.ok) {
-            return [];
-        }
+        const response = await axios.post<AniListSearchResponse>(
+            api.apiUrl,
+            {
+                query: SEARCH_QUERY,
+                variables: { search: query.trim() ? query.trim() : null, perPage: limit },
+            },
+            { timeout: 10_000 },
+        );
 
-        const data = await response.json() as JikanResponse;
-        return getAnime(data);
+        const media = response.data.data?.Page?.media ?? [];
+        return media
+            .filter((anime) => anime.coverImage?.large)
+            .map((anime) => ({
+                animeId: anime.id,
+                animeName: anime.title?.english || anime.title?.romaji || "Unknown",
+                imagePath: anime.coverImage!.large!,
+                genres: anime.genres?.join(", ") || "",
+                animeUrl: `https://anilist.co/anime/${anime.id}`,
+            }));
     } catch {
         return [];
     }
-};
+}
 
 export default fetchAnime;
